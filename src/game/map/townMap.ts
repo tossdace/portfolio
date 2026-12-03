@@ -127,7 +127,7 @@ export function generateTownMap(): Tile[][] {
   // Palm trees near water and in south
   const palmTrees = [
     [8, 7], [16, 8], [42, 11], [52, 13],
-    [12, 32], [20, 33], [30, 34], [42, 35], [52, 36],
+    [8, 36], [18, 37], [37, 40], [42, 43], [55, 42],
   ];
   palmTrees.forEach(([x, y]) => setTile(map, x, y, 'tree_palm', false, 'collision'));
 
@@ -297,6 +297,20 @@ export function generateTownMap(): Tile[][] {
   ];
   dirtPaths.forEach(([x, y]) => setTile(map, x, y, 'dirt', true, 'ground'));
 
+  // Walkable crossings connect the lower riverbank to the town center.
+  drawRect(map, 10, 31, 26, 4, 'bridge', true);
+  drawRect(map, 36, 34, 10, 2, 'bridge', true);
+
+  // Paths to the north-east buildings and the southern entrances.
+  drawRect(map, 30, 15, 25, 1, 'cobblestone', true);
+  drawRect(map, 40, 15, 1, 9, 'cobblestone', true);
+  drawRect(map, 51, 14, 3, 2, 'cobblestone', true);
+  drawRect(map, 33, 32, 21, 3, 'cobblestone', true);
+  drawRect(map, 19, 34, 1, 13, 'cobblestone', true);
+  drawRect(map, 11, 46, 9, 1, 'cobblestone', true);
+  drawRect(map, 44, 35, 2, 12, 'cobblestone', true);
+  drawRect(map, 44, 46, 9, 1, 'cobblestone', true);
+
   // Building footprints (collision layer)
   // Museum
   drawRect(map, 24, 3, 16, 12, 'building_wall', false, 'collision');
@@ -319,6 +333,25 @@ export function generateTownMap(): Tile[][] {
   setTile(map, 11, 45, 'building_door', true, 'collision');
   setTile(map, 52, 45, 'building_door', true, 'collision');
 
+  // Keep the approaches open after walls, fences and decorations are laid down.
+  drawRect(map, 30, 15, 3, 1, 'cobblestone', true);
+  drawRect(map, 51, 14, 3, 1, 'cobblestone', true);
+  drawRect(map, 10, 31, 26, 4, 'bridge', true);
+  drawRect(map, 36, 34, 10, 2, 'bridge', true);
+  drawRect(map, 33, 32, 21, 3, 'cobblestone', true);
+  drawRect(map, 19, 34, 1, 13, 'cobblestone', true);
+  drawRect(map, 11, 46, 9, 1, 'cobblestone', true);
+  drawRect(map, 44, 35, 2, 12, 'cobblestone', true);
+  drawRect(map, 44, 46, 9, 1, 'cobblestone', true);
+
+  // Restore the six door tiles after the surrounding path pass.
+  setTile(map, 31, 14, 'building_door', true, 'collision');
+  setTile(map, 52, 13, 'building_door', true, 'collision');
+  setTile(map, 11, 30, 'building_door', true, 'collision');
+  setTile(map, 52, 31, 'building_door', true, 'collision');
+  setTile(map, 11, 45, 'building_door', true, 'collision');
+  setTile(map, 52, 45, 'building_door', true, 'collision');
+
   return map;
 }
 
@@ -327,7 +360,7 @@ export function getCollisionMap(map: Tile[][]): boolean[][] {
   for (let y = 0; y < GAME_CONFIG.mapHeight; y++) {
     collision[y] = [];
     for (let x = 0; x < GAME_CONFIG.mapWidth; x++) {
-      collision[y][x] = !map[y][x].walkable && map[y][x].layer === 'collision';
+      collision[y][x] = !map[y][x].walkable;
     }
   }
   return collision;

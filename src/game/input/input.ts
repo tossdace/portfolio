@@ -1,4 +1,4 @@
-import { type Direction, GAME_CONFIG } from '@/game/types';
+import { type Direction } from '@/game/types';
 import { COLLISION_MAP } from '@/game/map/townMap';
 
 export interface InputState {
@@ -12,28 +12,17 @@ export interface InputState {
 
 export interface GameInput {
   state: InputState;
-  keysPressed: Set<string>;
-  touchState: TouchState;
   enabled: boolean;
-  attach: (canvas: HTMLCanvasElement) => void;
+  attach: (canvas?: HTMLCanvasElement) => void;
   detach: () => void;
   setEnabled: (enabled: boolean) => void;
+  setDirection: (direction: Direction, pressed: boolean) => void;
+  setInteract: (pressed: boolean) => void;
   getMovementVector: () => { x: number; y: number };
   wasInteractPressed: () => boolean;
   consumeInteract: () => void;
   wasMenuPressed: () => boolean;
   consumeMenu: () => void;
-}
-
-export interface TouchState {
-  active: boolean;
-  startX: number;
-  startY: number;
-  currentX: number;
-  currentY: number;
-  joystickX: number;
-  joystickY: number;
-  interactPressed: boolean;
 }
 
 const KEY_MAP: Record<string, keyof InputState> = {
@@ -50,209 +39,137 @@ const KEY_MAP: Record<string, keyof InputState> = {
   Escape: 'menu',
 };
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.matches('input, textarea, select, [contenteditable="true"]');
+}
+
 export function createInputSystem(): GameInput {
-  const input: GameInput = {
-    state: {
-      up: false,
-      down: false,
-      left: false,
-      right: false,
-      interact: false,
-      menu: false,
-    },
-    keysPressed: new Set(),
-    touchState: {
-      active: false,
-      startX: 0,
-      startY: 0,
-      currentX: 0,
-      currentY: 0,
-      joystickX: 0,
-      joystickY: 0,
-      interactPressed: false,
-    },
-    enabled: true,
-    attach: () => {},
-    detach: () => {},
-    setEnabled: () => {},
-    getMovementVector: () => ({ x: 0, y: 0 }),
-    wasInteractPressed: () => false,
-    consumeInteract: () => {},
-    wasMenuPressed: () => false,
-    consumeMenu: () => {},
+  const state: InputState = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    interact: false,
+    menu: false,
   };
 
-  function handleKeyDown(e: KeyboardEvent) {
-    if (!input.enabled) return;
-    const action = KEY_MAP[e.code];
-    if (action) {
-      e.preventDefault();
-      input.state[action] = true;
-      input.keysPressed.add(e.code);
+  const pressedKeys = new Set<string>();
+  const touchDirections = new Set<Direction>();
+  let touchInteractPressed = false;
+  let attached = false;
+
+  const syncState = () => {
+    const has = (code: string) => pressedKeys.has(code);
+    state.up = has('ArrowUp') || has('KeyW') || touchDirections.has('up');
+    state.down = has('ArrowDown') || has('KeyS') || touchDirections.has('down');
+    state.left = has('ArrowLeft') || has('KeyA') || touchDirections.has('left');
+    state.right = has('ArrowRight') || has('KeyD') || touchDirections.has('right');
+    state.interact = touchInteractPressed || has('KeyE') || has('Enter');
+  };
+
+  const reset = () => {
+    pressedKeys.clear();
+    touchDirections.clear();
+    touchInteractPressed = false;
+    state.up = false;
+    state.down = false;
+    state.left = false;
+    state.right = false;
+    state.interact = false;
+    state.menu = false;
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!input.enabled || isEditableTarget(event.target)) return;
+    const action = KEY_MAP[event.code];
+    if (!action) return;
+
+    if (pressedKeys.has(event.code)) {
+      event.preventDefault();
+      return;
     }
-    // Prevent scrolling with arrow keys and WASD
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
-      e.preventDefault();
-    }
-  }
 
-  function handleKeyUp(e: KeyboardEvent) {
-    if (!input.enabled) return;
-    const action = KEY_MAP[e.code];
-    if (action) {
-      input.state[action] = false;
-      input.keysPressed.delete(e.code);
-    }
-  }
-
-  function handleBlur() {
-    // Reset all keys on blur to prevent stuck keys
-    Object.keys(input.state).forEach(key => {
-      input.state[key as keyof InputState] = false;
-    });
-    input.keysPressed.clear();
-  }
-
-  function handleTouchStart(e: TouchEvent) {
-    if (!input.enabled) return;
-    const touch = e.touches[0];
-    input.touchState.active = true;
-    input.touchState.startX = touch.clientX;
-    input.touchState.startY = touch.clientY;
-    input.touchState.currentX = touch.clientX;
-    input.touchState.currentY = touch.clientY;
-    // Check if touch is in interaction button area (bottom right)
-    const rect = (e.target as HTMLElement).getBoundingClientRect?.() || { width: window.innerWidth, height: window.innerHeight };
-    const interactButtonSize = 80;
-    if (touch.clientX > rect.width - interactButtonSize - 20 && touch.clientY > rect.height - interactButtonSize - 20) {
-      input.touchState.interactPressed = true;
-      input.state.interact = true;
-    }
-    e.preventDefault();
-  }
-
-  function handleTouchMove(e: TouchEvent) {
-    if (!input.enabled || !input.touchState.active) return;
-    const touch = e.touches[0];
-    input.touchState.currentX = touch.clientX;
-    input.touchState.currentY = touch.clientY;
-
-    const dx = touch.clientX - input.touchState.startX;
-    const dy = touch.clientY - input.touchState.startY;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-    const deadZone = 20;
-
-    if (distance > deadZone) {
-      const angle = Math.atan2(dy, dx);
-      input.touchState.joystickX = Math.cos(angle);
-      input.touchState.joystickY = Math.sin(angle);
-
-      // Update input state based on joystick
-      input.state.left = input.touchState.joystickX < -0.5;
-      input.state.right = input.touchState.joystickX > 0.5;
-      input.state.up = input.touchState.joystickY < -0.5;
-      input.state.down = input.touchState.joystickY > 0.5;
+    pressedKeys.add(event.code);
+    if (action === 'menu') {
+      state.menu = true;
     } else {
-      input.state.up = false;
-      input.state.down = false;
-      input.state.left = false;
-      input.state.right = false;
-      input.touchState.joystickX = 0;
-      input.touchState.joystickY = 0;
+      syncState();
     }
-    e.preventDefault();
-  }
-
-  function handleTouchEnd(e: TouchEvent) {
-    if (!input.enabled) return;
-    input.touchState.active = false;
-    input.touchState.joystickX = 0;
-    input.touchState.joystickY = 0;
-    input.state.up = false;
-    input.state.down = false;
-    input.state.left = false;
-    input.state.right = false;
-    if (input.touchState.interactPressed) {
-      input.touchState.interactPressed = false;
-      input.state.interact = false;
-    }
-  }
-
-  function handleTouchCancel(e: TouchEvent) {
-    handleTouchEnd(e);
-  }
-
-  function attach(canvas: HTMLCanvasElement) {
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
-    canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
-    canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
-    canvas.addEventListener('touchend', handleTouchEnd);
-    canvas.addEventListener('touchcancel', handleTouchCancel);
-  }
-
-  function detach() {
-    window.removeEventListener('keydown', handleKeyDown);
-    window.removeEventListener('keyup', handleKeyUp);
-    window.removeEventListener('blur', handleBlur);
-    // Note: canvas listeners would need the canvas reference to remove
-  }
-
-  function setEnabled(enabled: boolean) {
-    input.enabled = enabled;
-    if (!enabled) {
-      Object.keys(input.state).forEach(key => {
-        input.state[key as keyof InputState] = false;
-      });
-    }
-  }
-
-  function getMovementVector(): { x: number; y: number } {
-    let x = 0;
-    let y = 0;
-    if (input.state.left) x -= 1;
-    if (input.state.right) x += 1;
-    if (input.state.up) y -= 1;
-    if (input.state.down) y += 1;
-
-    // Normalize diagonal movement
-    if (x !== 0 && y !== 0) {
-      const factor = 1 / Math.sqrt(2);
-      x *= factor;
-      y *= factor;
-    }
-
-    return { x, y };
-  }
-
-  function wasInteractPressed(): boolean {
-    return input.state.interact;
-  }
-
-  function consumeInteract() {
-    input.state.interact = false;
-  }
-
-  function wasMenuPressed(): boolean {
-    return input.state.menu;
-  }
-
-  function consumeMenu() {
-    input.state.menu = false;
-  }
-
-  return {
-    ...input,
-    attach,
-    detach,
-    setEnabled,
-    getMovementVector,
-    wasInteractPressed,
-    consumeInteract,
-    wasMenuPressed,
-    consumeMenu,
+    event.preventDefault();
   };
+
+  const onKeyUp = (event: KeyboardEvent) => {
+    const action = KEY_MAP[event.code];
+    if (!action) return;
+    pressedKeys.delete(event.code);
+    if (action === 'menu') {
+      state.menu = false;
+    } else {
+      syncState();
+    }
+  };
+
+  const onBlur = () => reset();
+
+  const input: GameInput = {
+    state,
+    enabled: true,
+    attach: () => {
+      if (attached) return;
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('keyup', onKeyUp);
+      window.addEventListener('blur', onBlur);
+      attached = true;
+    },
+    detach: () => {
+      if (!attached) return;
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      reset();
+      attached = false;
+    },
+    setEnabled: (enabled) => {
+      input.enabled = enabled;
+      if (!enabled) reset();
+    },
+    setDirection: (direction, pressed) => {
+      if (!input.enabled) return;
+      if (pressed) touchDirections.add(direction);
+      else touchDirections.delete(direction);
+      syncState();
+    },
+    setInteract: (pressed) => {
+      if (!input.enabled) return;
+      touchInteractPressed = pressed;
+      syncState();
+    },
+    getMovementVector: () => {
+      let x = (state.right ? 1 : 0) - (state.left ? 1 : 0);
+      let y = (state.down ? 1 : 0) - (state.up ? 1 : 0);
+      if (x !== 0 && y !== 0) {
+        const diagonalScale = 1 / Math.sqrt(2);
+        x *= diagonalScale;
+        y *= diagonalScale;
+      }
+      return { x, y };
+    },
+    wasInteractPressed: () => state.interact,
+    consumeInteract: () => {
+      touchInteractPressed = false;
+      pressedKeys.delete('KeyE');
+      pressedKeys.delete('Enter');
+      syncState();
+    },
+    wasMenuPressed: () => state.menu,
+    consumeMenu: () => {
+      state.menu = false;
+      pressedKeys.delete('Escape');
+    },
+  };
+
+  return input;
 }
 
 export function checkCollision(
@@ -263,19 +180,23 @@ export function checkCollision(
   collisionMap: boolean[][] = COLLISION_MAP
 ): boolean {
   const mapHeight = collisionMap.length;
-  const mapWidth = collisionMap[0]?.length || 0;
+  const mapWidth = collisionMap[0]?.length ?? 0;
+  if (mapWidth === 0 || mapHeight === 0) return true;
 
   const startX = Math.floor(x);
   const startY = Math.floor(y);
-  const endX = Math.floor(x + width - 0.01);
-  const endY = Math.floor(y + height - 0.01);
+  const endX = Math.floor(x + width - 0.001);
+  const endY = Math.floor(y + height - 0.001);
 
-  for (let cy = startY; cy <= endY; cy++) {
-    for (let cx = startX; cx <= endX; cx++) {
-      if (cy < 0 || cy >= mapHeight || cx < 0 || cx >= mapWidth) {
-        return true; // Out of bounds = collision
-      }
-      if (collisionMap[cy][cx]) {
+  for (let tileY = startY; tileY <= endY; tileY += 1) {
+    for (let tileX = startX; tileX <= endX; tileX += 1) {
+      if (
+        tileX < 0 ||
+        tileY < 0 ||
+        tileX >= mapWidth ||
+        tileY >= mapHeight ||
+        collisionMap[tileY][tileX]
+      ) {
         return true;
       }
     }
@@ -290,26 +211,33 @@ export function tryMove(
   dy: number,
   speed: number,
   collisionMap: boolean[][] = COLLISION_MAP,
-  playerWidth: number = 0.6,
-  playerHeight: number = 0.75
+  playerWidth = 0.6,
+  playerHeight = 0.75
 ): { x: number; y: number } {
-  const newX = currentX + dx * speed;
-  const newY = currentY + dy * speed;
-
-  // Player collision box (centered on tile, smaller than tile)
-  const colX = newX - playerWidth / 2;
-  const colY = newY - playerHeight;
-
-  // Try X movement first
+  const collisionXOffset = (1 - playerWidth) / 2;
+  const nextX = currentX + dx * speed;
+  const nextY = currentY + dy * speed;
   let finalX = currentX;
-  if (!checkCollision(colX, currentY - playerHeight, playerWidth, playerHeight, collisionMap)) {
-    finalX = newX;
+  let finalY = currentY;
+
+  if (!checkCollision(
+    nextX + collisionXOffset,
+    currentY - playerHeight,
+    playerWidth,
+    playerHeight,
+    collisionMap
+  )) {
+    finalX = nextX;
   }
 
-  // Try Y movement
-  let finalY = currentY;
-  if (!checkCollision(finalX - playerWidth / 2, newY - playerHeight, playerWidth, playerHeight, collisionMap)) {
-    finalY = newY;
+  if (!checkCollision(
+    finalX + collisionXOffset,
+    nextY - playerHeight,
+    playerWidth,
+    playerHeight,
+    collisionMap
+  )) {
+    finalY = nextY;
   }
 
   return { x: finalX, y: finalY };
@@ -323,34 +251,31 @@ export function updateCamera(
   canvasHeight: number,
   tileSize: number,
   mapWidth: number,
-  mapHeight: number
+  mapHeight: number,
+  lerpFactor = 0.15
 ) {
   const worldWidth = mapWidth * tileSize;
   const worldHeight = mapHeight * tileSize;
+  const maxX = Math.max(0, worldWidth - canvasWidth);
+  const maxY = Math.max(0, worldHeight - canvasHeight);
 
-  camera.targetX = playerX * tileSize - canvasWidth / 2;
-  camera.targetY = playerY * tileSize - canvasHeight / 2;
+  camera.targetX = Math.max(0, Math.min(playerX * tileSize - canvasWidth / 2, maxX));
+  camera.targetY = Math.max(0, Math.min(playerY * tileSize - canvasHeight / 2, maxY));
 
-  // Clamp to world bounds
-  camera.targetX = Math.max(0, Math.min(camera.targetX, worldWidth - canvasWidth));
-  camera.targetY = Math.max(0, Math.min(camera.targetY, worldHeight - canvasHeight));
-
-  // Smooth follow
-  const lerpFactor = 0.15;
-  camera.x += (camera.targetX - camera.x) * lerpFactor;
-  camera.y += (camera.targetY - camera.y) * lerpFactor;
-
-  // Clamp actual camera
-  camera.x = Math.max(0, Math.min(camera.x, worldWidth - canvasWidth));
-  camera.y = Math.max(0, Math.min(camera.y, worldHeight - canvasHeight));
+  const factor = Math.max(0, Math.min(1, lerpFactor));
+  camera.x += (camera.targetX - camera.x) * factor;
+  camera.y += (camera.targetY - camera.y) * factor;
+  camera.x = Math.max(0, Math.min(camera.x, maxX));
+  camera.y = Math.max(0, Math.min(camera.y, maxY));
 }
 
-export function getDirectionFromMovement(dx: number, dy: number, currentDirection: Direction): Direction {
-  if (Math.abs(dx) > Math.abs(dy)) {
-    return dx > 0 ? 'right' : 'left';
-  } else if (dy !== 0) {
-    return dy > 0 ? 'down' : 'up';
-  }
+export function getDirectionFromMovement(
+  dx: number,
+  dy: number,
+  currentDirection: Direction
+): Direction {
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+  if (dy !== 0) return dy > 0 ? 'down' : 'up';
   return currentDirection;
 }
 
@@ -359,30 +284,24 @@ export function checkBuildingInteraction(
   playerY: number,
   buildings: import('@/game/types').Building[]
 ): import('@/game/types').Building | null {
-  const interactionRange = 1.5; // tiles
+  const interactionRange = 1.35;
 
   for (const building of buildings) {
-    const entranceX = building.entrance.x;
-    const entranceY = building.entrance.y;
+    const distanceX = Math.abs(playerX - building.entrance.x);
+    const distanceY = Math.abs(playerY - building.entrance.y);
+    if (distanceX > interactionRange || distanceY > interactionRange) continue;
 
-    const distX = Math.abs(playerX - entranceX);
-    const distY = Math.abs(playerY - entranceY);
-
-    // Check if player is near entrance and facing the right direction
-    if (distX <= interactionRange && distY <= interactionRange) {
-      // Additional check: player should be in front of the door
-      if (building.entrance.direction === 'down' && playerY < entranceY + 1 && playerY > entranceY - 2) {
-        return building;
-      }
-      if (building.entrance.direction === 'up' && playerY > entranceY - 1 && playerY < entranceY + 2) {
-        return building;
-      }
-      if (building.entrance.direction === 'left' && playerX > entranceX - 1 && playerX < entranceX + 2) {
-        return building;
-      }
-      if (building.entrance.direction === 'right' && playerX < entranceX + 1 && playerX > entranceX - 2) {
-        return building;
-      }
+    if (building.entrance.direction === 'up' && playerY > building.entrance.y - 1 && playerY < building.entrance.y + 2) {
+      return building;
+    }
+    if (building.entrance.direction === 'down' && playerY < building.entrance.y + 1 && playerY > building.entrance.y - 2) {
+      return building;
+    }
+    if (building.entrance.direction === 'left' && playerX > building.entrance.x - 1 && playerX < building.entrance.x + 2) {
+      return building;
+    }
+    if (building.entrance.direction === 'right' && playerX < building.entrance.x + 1 && playerX > building.entrance.x - 2) {
+      return building;
     }
   }
   return null;

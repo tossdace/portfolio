@@ -1,259 +1,341 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PlayerState, CameraState, Building, Direction, NPC } from '@/game/types';
-import { GAME_CONFIG, BUILDINGS, NPCS } from '@/game/types';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import type { Building, CameraState, Direction, PlayerState } from '@/game/types';
+import { BUILDINGS, GAME_CONFIG, NPCS } from '@/game/types';
 import { TOWN_MAP } from '@/game/map/townMap';
-import { createInputSystem, tryMove, updateCamera, getDirectionFromMovement, checkBuildingInteraction } from '@/game/input/input';
-import { renderMap, renderBuildings, renderPlayer, renderNPCs, renderInteractionPrompt } from '@/game/rendering/renderer';
+import {
+  checkBuildingInteraction,
+  createInputSystem,
+  getDirectionFromMovement,
+  tryMove,
+  updateCamera,
+} from '@/game/input/input';
+import {
+  renderBuildings,
+  renderInteractionPrompt,
+  renderMap,
+  renderNPCs,
+  renderPlayer,
+} from '@/game/rendering/renderer';
 
 export interface UsePixelTownReturn {
-  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
   currentBuilding: Building | null;
-  showInteractionPrompt: boolean;
-  promptBuilding: Building | null;
   isMobile: boolean;
-  touchJoystick: { x: number; y: number; active: boolean };
-  touchInteract: boolean;
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
-  navigateToBuilding: (route: string) => void;
+  setDirection: (direction: Direction, pressed: boolean) => void;
+  setInteractPressed: (pressed: boolean) => void;
+  handleCanvasClick: (clientX: number, clientY: number) => void;
 }
+
+interface ViewSize {
+  width: number;
+  height: number;
+  dpr: number;
+}
+
+const INITIAL_PLAYER: PlayerState = {
+  x: 32,
+  y: 40,
+  direction: 'down',
+  isMoving: false,
+  animationFrame: 0,
+  animationTimer: 0,
+};
 
 export function usePixelTown(onNavigate: (route: string) => void): UsePixelTownReturn {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const animationFrameRef = useRef<number>(0);
-  const lastTimeRef = useRef<number>(0);
+  const playerRef = useRef<PlayerState>({ ...INITIAL_PLAYER });
+  const cameraRef = useRef<CameraState>({ x: 0, y: 0, targetX: 0, targetY: 0 });
+  const viewSizeRef = useRef<ViewSize>({
+    width: GAME_CONFIG.canvasWidth,
+    height: GAME_CONFIG.canvasHeight,
+    dpr: 1,
+  });
   const inputRef = useRef<ReturnType<typeof createInputSystem> | null>(null);
+  const navigateRef = useRef(onNavigate);
+  const menuOpenRef = useRef(false);
+  const currentBuildingRef = useRef<Building | null>(null);
   const reducedMotionRef = useRef(false);
+  const cameraInitializedRef = useRef(false);
 
-  const [player, setPlayer] = useState<PlayerState>({
-    x: 32,
-    y: 40,
-    direction: 'down',
-    isMoving: false,
-    animationFrame: 0,
-    animationTimer: 0,
-  });
-
-  const [camera, setCamera] = useState<CameraState>({
-    x: 0,
-    y: 0,
-    targetX: 0,
-    targetY: 0,
-  });
+  navigateRef.current = onNavigate;
 
   const [currentBuilding, setCurrentBuilding] = useState<Building | null>(null);
-  const [showInteractionPrompt, setShowInteractionPrompt] = useState(false);
-  const [promptBuilding, setPromptBuilding] = useState<Building | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpenState, setMenuOpenState] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [touchJoystick, setTouchJoystick] = useState({ x: 0, y: 0, active: false });
-  const [touchInteract, setTouchInteract] = useState(false);
 
-  // Initialize
+  const setMenuOpen = useCallback((open: boolean) => {
+    menuOpenRef.current = open;
+    setMenuOpenState(open);
+  }, []);
+
+  const setDirection = useCallback((direction: Direction, pressed: boolean) => {
+    inputRef.current?.setDirection(direction, pressed);
+  }, []);
+
+  const setInteractPressed = useCallback((pressed: boolean) => {
+    inputRef.current?.setInteract(pressed);
+  }, []);
+
+  const handleCanvasClick = useCallback((clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const view = viewSizeRef.current;
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const worldX = ((clientX - rect.left) / rect.width) * view.width + cameraRef.current.x;
+    const worldY = ((clientY - rect.top) / rect.height) * view.height + cameraRef.current.y;
+    const tileX = worldX / GAME_CONFIG.tileSize;
+    const tileY = worldY / GAME_CONFIG.tileSize;
+
+    const building = BUILDINGS.find((item) => {
+      const bounds = item.collisionBounds;
+      return (
+        tileX >= bounds.x &&
+        tileX <= bounds.x + bounds.width &&
+        tileY >= bounds.y &&
+        tileY <= bounds.y + bounds.height
+      );
+    });
+
+    if (building) navigateRef.current(building.route);
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    // Check reduced motion preference
+    const context = canvas.getContext('2d');
+    if (!context) return;
+
+    let frameId = 0;
+    let lastTime = performance.now();
+    let running = true;
+
+    context.imageSmoothingEnabled = false;
+
     const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     reducedMotionRef.current = mediaQuery.matches;
-    const handleChange = (e: MediaQueryListEvent) => {
-      reducedMotionRef.current = e.matches;
+    const onReducedMotionChange = (event: MediaQueryListEvent) => {
+      reducedMotionRef.current = event.matches;
     };
-    mediaQuery.addEventListener('change', handleChange);
+    mediaQuery.addEventListener('change', onReducedMotionChange);
 
-    // Setup canvas
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = GAME_CONFIG.canvasWidth * dpr;
-    canvas.height = GAME_CONFIG.canvasHeight * dpr;
-    canvas.style.width = `${GAME_CONFIG.canvasWidth}px`;
-    canvas.style.height = `${GAME_CONFIG.canvasHeight}px`;
-
-    const ctx = canvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-
-    // Initialize input system
-    inputRef.current = createInputSystem();
-    inputRef.current.attach(canvas);
-
-    // Mobile detection
-    const checkMobile = () => {
-      const mobile = window.innerWidth <= 768 || 'ontouchstart' in window;
-      setIsMobile(mobile);
+    const updateMobile = () => {
+      const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+      setIsMobile(window.innerWidth <= 768 || coarsePointer);
     };
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
 
-    // Initial camera position
-    setCamera({
-      x: player.x * GAME_CONFIG.tileSize - GAME_CONFIG.canvasWidth / 2,
-      y: player.y * GAME_CONFIG.tileSize - GAME_CONFIG.canvasHeight / 2,
-      targetX: player.x * GAME_CONFIG.tileSize - GAME_CONFIG.canvasWidth / 2,
-      targetY: player.y * GAME_CONFIG.tileSize - GAME_CONFIG.canvasHeight / 2,
-    });
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(1, Math.round(rect.width || GAME_CONFIG.canvasWidth));
+      const height = Math.max(1, Math.round(rect.height || GAME_CONFIG.canvasHeight));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewSizeRef.current = { width, height, dpr };
 
-    lastTimeRef.current = performance.now();
+      const pixelWidth = Math.round(width * dpr);
+      const pixelHeight = Math.round(height * dpr);
+      if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+      if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
 
-    // Game loop
-    function gameLoop(time: number) {
-      const deltaTime = time - lastTimeRef.current;
-      lastTimeRef.current = time;
+      if (!cameraInitializedRef.current) {
+        updateCamera(
+          cameraRef.current,
+          playerRef.current.x,
+          playerRef.current.y,
+          width,
+          height,
+          GAME_CONFIG.tileSize,
+          GAME_CONFIG.mapWidth,
+          GAME_CONFIG.mapHeight,
+          1
+        );
+        cameraInitializedRef.current = true;
+      }
+    };
 
-      const input = inputRef.current;
-      if (!input) return;
+    resize();
+    updateMobile();
 
-      // Handle menu toggle
-      if (input.wasMenuPressed()) {
-        input.consumeMenu();
-        setMenuOpen(prev => !prev);
+    const observer = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(resize)
+      : null;
+    observer?.observe(canvas.parentElement || canvas);
+    window.addEventListener('resize', resize);
+    window.addEventListener('resize', updateMobile);
+
+    const input = createInputSystem();
+    inputRef.current = input;
+    input.attach(canvas);
+
+    const setNearbyBuilding = (building: Building | null) => {
+      const previousId = currentBuildingRef.current?.id ?? null;
+      const nextId = building?.id ?? null;
+      if (previousId === nextId) return;
+      currentBuildingRef.current = building;
+      setCurrentBuilding(building);
+    };
+
+    const draw = () => {
+      const view = viewSizeRef.current;
+      const player = playerRef.current;
+      const camera = cameraRef.current;
+
+      context.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+      context.imageSmoothingEnabled = false;
+      context.clearRect(0, 0, view.width, view.height);
+
+      renderMap(context, TOWN_MAP, camera.x, camera.y, view.width, view.height, GAME_CONFIG.tileSize);
+      renderBuildings(context, BUILDINGS, camera.x, camera.y, GAME_CONFIG.tileSize);
+      renderNPCs(context, NPCS, camera.x, camera.y, GAME_CONFIG.tileSize);
+      renderPlayer(
+        context,
+        player.x,
+        player.y,
+        player.direction,
+        reducedMotionRef.current ? false : player.isMoving,
+        player.animationFrame,
+        camera.x,
+        camera.y,
+        GAME_CONFIG.tileSize
+      );
+
+      const building = currentBuildingRef.current;
+      if (building) {
+        renderInteractionPrompt(
+          context,
+          {
+            buildingId: building.id,
+            visible: true,
+            x: building.entrance.x,
+            y: building.entrance.y - 1.5,
+          },
+          camera.x,
+          camera.y,
+          GAME_CONFIG.tileSize
+        );
+      }
+    };
+
+    const stopLoop = () => {
+      if (frameId !== 0) {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+      }
+    };
+
+    const loop = (time: number) => {
+      if (!running || document.hidden) {
+        frameId = 0;
+        return;
       }
 
-      // Don't process movement if menu is open or input is disabled
-      if (!menuOpen && input.enabled) {
-        // Get movement vector
+      const deltaTime = Math.min(50, Math.max(0, time - lastTime));
+      lastTime = time;
+
+      if (input.wasMenuPressed()) {
+        input.consumeMenu();
+        setMenuOpen(!menuOpenRef.current);
+      }
+
+      const player = playerRef.current;
+      if (!menuOpenRef.current && input.enabled) {
         const movement = input.getMovementVector();
 
         if (movement.x !== 0 || movement.y !== 0) {
-          // Move player
-          const newPos = tryMove(
+          const speed = GAME_CONFIG.playerSpeed * (deltaTime / 16.67);
+          const next = tryMove(
             player.x,
             player.y,
             movement.x,
             movement.y,
-            GAME_CONFIG.playerSpeed * (deltaTime / 16.67), // Normalize to 60fps
+            speed,
             undefined,
             0.6,
             0.75
           );
 
-          const newDirection = getDirectionFromMovement(movement.x, movement.y, player.direction);
-
-          setPlayer(prev => ({
-            ...prev,
-            x: newPos.x,
-            y: newPos.y,
-            direction: newDirection,
-            isMoving: true,
-            animationTimer: prev.animationTimer + deltaTime,
-            animationFrame: Math.floor((prev.animationTimer + deltaTime) / GAME_CONFIG.animationFrameRate) % 3,
-          }));
+          player.x = next.x;
+          player.y = next.y;
+          player.direction = getDirectionFromMovement(movement.x, movement.y, player.direction);
+          player.isMoving = true;
+          player.animationTimer += deltaTime;
+          player.animationFrame =
+            Math.floor(player.animationTimer / GAME_CONFIG.animationFrameRate) % 3;
         } else {
-          // Idle
-          setPlayer(prev => ({
-            ...prev,
-            isMoving: false,
-            animationFrame: 0,
-            animationTimer: 0,
-          }));
+          player.isMoving = false;
+          player.animationFrame = 0;
+          player.animationTimer = 0;
         }
-
-        // Update camera
-        setCamera(prev => {
-          const newCamera = { ...prev };
-          updateCamera(
-            newCamera,
-            player.x,
-            player.y,
-            GAME_CONFIG.canvasWidth,
-            GAME_CONFIG.canvasHeight,
-            GAME_CONFIG.tileSize,
-            GAME_CONFIG.mapWidth,
-            GAME_CONFIG.mapHeight
-          );
-          return newCamera;
-        });
-
-        // Check building interaction
-        const nearbyBuilding = checkBuildingInteraction(player.x, player.y, BUILDINGS);
-        if (nearbyBuilding) {
-          setCurrentBuilding(nearbyBuilding);
-          setPromptBuilding(nearbyBuilding);
-          setShowInteractionPrompt(true);
-
-          // Handle interaction
-          if (input.wasInteractPressed() || touchInteract) {
-            input.consumeInteract();
-            setTouchInteract(false);
-            onNavigate(nearbyBuilding.route);
-          }
-        } else {
-          setCurrentBuilding(null);
-          setPromptBuilding(null);
-          setShowInteractionPrompt(false);
-        }
-      }
-
-      // Update touch joystick state from input
-      if (input.touchState.active) {
-        setTouchJoystick({
-          x: input.touchState.joystickX,
-          y: input.touchState.joystickY,
-          active: true,
-        });
       } else {
-        setTouchJoystick(prev => ({ ...prev, active: false }));
+        player.isMoving = false;
       }
 
-      // Render
-      const canvasEl = canvasRef.current;
-      if (canvasEl) {
-        const ctx = canvasEl.getContext('2d')!;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, GAME_CONFIG.canvasWidth, GAME_CONFIG.canvasHeight);
+      const nearbyBuilding = checkBuildingInteraction(player.x, player.y, BUILDINGS);
+      setNearbyBuilding(nearbyBuilding);
 
-        // Render layers
-        renderMap(ctx, TOWN_MAP, camera.x, camera.y, GAME_CONFIG.canvasWidth, GAME_CONFIG.canvasHeight, GAME_CONFIG.tileSize);
-        renderBuildings(ctx, BUILDINGS, camera.x, camera.y, GAME_CONFIG.tileSize);
-        renderNPCs(ctx, NPCS, camera.x, camera.y, GAME_CONFIG.tileSize);
-        renderPlayer(ctx, player.x, player.y, player.direction, player.isMoving, player.animationFrame, camera.x, camera.y, GAME_CONFIG.tileSize);
-
-        if (showInteractionPrompt && promptBuilding) {
-          renderInteractionPrompt(ctx, {
-            buildingId: promptBuilding.id,
-            visible: true,
-            x: promptBuilding.entrance.x,
-            y: promptBuilding.entrance.y - 1.5,
-          }, camera.x, camera.y, GAME_CONFIG.tileSize);
-        }
+      if (nearbyBuilding && input.wasInteractPressed()) {
+        input.consumeInteract();
+        navigateRef.current(nearbyBuilding.route);
       }
 
-      animationFrameRef.current = requestAnimationFrame(gameLoop);
-    }
+      const view = viewSizeRef.current;
+      updateCamera(
+        cameraRef.current,
+        player.x,
+        player.y,
+        view.width,
+        view.height,
+        GAME_CONFIG.tileSize,
+        GAME_CONFIG.mapWidth,
+        GAME_CONFIG.mapHeight,
+        reducedMotionRef.current ? 1 : 0.15
+      );
 
-    animationFrameRef.current = requestAnimationFrame(gameLoop);
+      draw();
+      frameId = requestAnimationFrame(loop);
+    };
+
+    const startLoop = () => {
+      if (!running || frameId !== 0 || document.hidden) return;
+      lastTime = performance.now();
+      frameId = requestAnimationFrame(loop);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) stopLoop();
+      else startLoop();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    startLoop();
 
     return () => {
-      cancelAnimationFrame(animationFrameRef.current);
-      mediaQuery.removeEventListener('change', handleChange);
-      window.removeEventListener('resize', checkMobile);
-      inputRef.current?.detach();
+      running = false;
+      stopLoop();
+      observer?.disconnect();
+      mediaQuery.removeEventListener('change', onReducedMotionChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', updateMobile);
+      input.detach();
+      inputRef.current = null;
     };
-  }, [player.x, player.y, menuOpen, touchInteract, onNavigate]);
-
-  // Handle touch interact button
-  const handleTouchInteract = useCallback(() => {
-    setTouchInteract(true);
-    // Reset after a short delay
-    setTimeout(() => setTouchInteract(false), 100);
-  }, []);
-
-  const navigateToBuilding = useCallback((route: string) => {
-    onNavigate(route);
-  }, [onNavigate]);
+  }, [setMenuOpen]);
 
   return {
     canvasRef,
     currentBuilding,
-    showInteractionPrompt,
-    promptBuilding,
     isMobile,
-    touchJoystick,
-    touchInteract,
-    menuOpen,
+    menuOpen: menuOpenState,
     setMenuOpen,
-    navigateToBuilding,
+    setDirection,
+    setInteractPressed,
+    handleCanvasClick,
   };
 }

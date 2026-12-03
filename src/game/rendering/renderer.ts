@@ -58,17 +58,19 @@ export function createProceduralSpritesheet(key: string): SpriteSheet {
     frames[`${dir}_idle`].push({ x: 0 * frameWidth, y: dirIndex * frameHeight, width: frameWidth, height: frameHeight });
   });
 
-  const img = new Image();
-  img.src = canvas.toDataURL();
-  img.decode?.().catch(() => {});
-
   const sheet: SpriteSheet = {
-    image: img,
+    image: null,
     frames,
     frameWidth,
     frameHeight,
-    loaded: true,
+    loaded: false,
   };
+
+  const img = new Image();
+  img.onload = () => { sheet.loaded = true; };
+  img.onerror = () => { sheet.loaded = false; };
+  sheet.image = img;
+  img.src = canvas.toDataURL();
 
   spriteCache.set(key, sheet);
   return sheet;
@@ -296,16 +298,19 @@ export function createTileSpritesheet(): SpriteSheet {
     frames[type] = [{ x, y, width: frameWidth, height: frameHeight }];
   });
 
-  const img = new Image();
-  img.src = canvas.toDataURL();
-
   const sheet: SpriteSheet = {
-    image: img,
+    image: null,
     frames,
     frameWidth,
     frameHeight,
-    loaded: true,
+    loaded: false,
   };
+
+  const img = new Image();
+  img.onload = () => { sheet.loaded = true; };
+  img.onerror = () => { sheet.loaded = false; };
+  sheet.image = img;
+  img.src = canvas.toDataURL();
 
   spriteCache.set(key, sheet);
   return sheet;
@@ -735,16 +740,19 @@ export function createBuildingSpritesheet(building: Building): SpriteSheet {
   ctx.fillRect(0, tw, bw, 4);
   ctx.fillRect(0, bh - tw, bw, 4);
 
-  const img = new Image();
-  img.src = canvas.toDataURL();
-
   const sheet: SpriteSheet = {
-    image: img,
+    image: null,
     frames: { default: [{ x: 0, y: 0, width: bw, height: bh }] },
     frameWidth: bw,
     frameHeight: bh,
-    loaded: true,
+    loaded: false,
   };
+
+  const img = new Image();
+  img.onload = () => { sheet.loaded = true; };
+  img.onerror = () => { sheet.loaded = false; };
+  sheet.image = img;
+  img.src = canvas.toDataURL();
 
   spriteCache.set(key, sheet);
   return sheet;
@@ -874,14 +882,14 @@ export function renderNPCs(
   // For Phase 1, NPCs are static - just render them at their building locations
   const buildingMap = new Map(BUILDINGS.map(b => [b.id, b]));
 
-  npcs.forEach(npc => {
+  npcs.forEach((npc, index) => {
     if (npc.location === 'Undisclosed') return; // Sana is hidden
 
     const building = buildingMap.get(npc.location.toLowerCase().replace(' ', '-'));
     if (!building) return;
 
-    // Place NPC near building entrance
-    const npcX = building.entrance.x + (Math.random() - 0.5) * 2;
+    // Use stable offsets so NPCs do not jump on every animation frame.
+    const npcX = building.entrance.x + ((index % 3) - 1) * 0.35;
     const npcY = building.entrance.y - 2;
 
     const sprite = getNPCSprite(npc.spriteKey, 'down', false, 0);
