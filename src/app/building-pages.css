@@ -791,3 +791,14 @@
     animation: none !important;
   }
 }
+/* Pixel-art interior banner shown under each building header */
+.building-banner {
+  width: min(640px, calc(100% - 32px));
+  aspect-ratio: 502 / 347;
+  margin: 20px auto 0;
+  border: 3px solid #f2b94a;
+  border-radius: 10px;
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 0 0 3px #3a1f12, 0 14px 30px rgba(0, 0, 0, 0.45);
+}

@@ -21,6 +21,8 @@ export default function MuseumPage() {
           <p className="building-subtitle">History & Identity</p>
         </div>
       </header>
+      <div className="building-banner" role="img" aria-label="Pixel-art interior of the museum" style={{ backgroundImage: "url(/game/interiors/museum.webp)" }} />
+
 
       <main className="building-content">
         <section className="exhibit exhibit-profile">

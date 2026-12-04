@@ -21,6 +21,8 @@ export default function ArcadePage() {
           <p className="building-subtitle">Strategy & Play</p>
         </div>
       </header>
+      <div className="building-banner" role="img" aria-label="Pixel-art interior of the arcade" style={{ backgroundImage: "url(/game/interiors/arcade.webp)" }} />
+
 
       <main className="building-content">
         <section className="exhibit exhibit-chess-main">

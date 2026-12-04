@@ -31,6 +31,8 @@ export default function LibraryPage() {
           <p className="building-subtitle">Learning & Tools</p>
         </div>
       </header>
+      <div className="building-banner" role="img" aria-label="Pixel-art interior of the library" style={{ backgroundImage: "url(/game/interiors/library.webp)" }} />
+
 
       <main className="building-content">
         <section className="exhibit exhibit-skills">

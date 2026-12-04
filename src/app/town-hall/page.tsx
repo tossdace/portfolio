@@ -21,6 +21,8 @@ export default function TownHallPage() {
           <p className="building-subtitle">Education & Achievements</p>
         </div>
       </header>
+      <div className="building-banner" role="img" aria-label="Pixel-art interior of the town hall" style={{ backgroundImage: "url(/game/interiors/town-hall.webp)" }} />
+
 
       <main className="building-content">
         <section className="exhibit exhibit-timeline">

@@ -21,6 +21,8 @@ export default function LaboratoryPage() {
           <p className="building-subtitle">Experiments & Builds</p>
         </div>
       </header>
+      <div className="building-banner" role="img" aria-label="Pixel-art interior of the laboratory" style={{ backgroundImage: "url(/game/interiors/laboratory.webp)" }} />
+
 
       <main className="building-content">
         <section className="exhibit exhibit-projects">

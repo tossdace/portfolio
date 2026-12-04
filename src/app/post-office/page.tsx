@@ -21,6 +21,8 @@ export default function PostOfficePage() {
           <p className="building-subtitle">Contact & Resume</p>
         </div>
       </header>
+      <div className="building-banner" role="img" aria-label="Pixel-art interior of the post office" style={{ backgroundImage: "url(/game/interiors/post-office.webp)" }} />
+
 
       <main className="building-content">
         <section className="exhibit exhibit-contact">
