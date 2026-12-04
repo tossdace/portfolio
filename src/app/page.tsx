@@ -1,5 +1,5 @@
-import { PortfolioExperience } from "@/components/portfolio/portfolio-experience";
+import PixelTown from '@/game/ui/PixelTown';
 
 export default function Home() {
-  return <PortfolioExperience />;
+  return <PixelTown />;
 }

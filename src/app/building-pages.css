@@ -1,0 +1,804 @@
+/* Building Pages Shared Styles */
+
+.building-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at 50% 0%, rgba(93, 54, 82, 0.13), transparent 42rem), #0d0a0e;
+  color: #f7eff5;
+  font-family: var(--font-manrope), system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+
+.building-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: linear-gradient(180deg, rgba(25, 17, 25, 0.95), rgba(13, 10, 14, 0.8));
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(247, 228, 240, 0.08);
+  padding: 16px 24px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #edb7d2;
+  font-family: 'DM Mono', monospace;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  transition: all 0.2s ease;
+  text-decoration: none;
+}
+
+.back-link:hover {
+  color: #f5d0e8;
+  gap: 12px;
+}
+
+.building-title {
+  margin-top: 12px;
+  text-align: center;
+}
+
+.building-title h1 {
+  margin: 0;
+  font-size: clamp(28px, 5vw, 42px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  background: linear-gradient(135deg, #f7eff5, #edb7d2);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.building-subtitle {
+  margin: 8px 0 0;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  color: #b8aab5;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+
+.building-content {
+  flex: 1;
+  max-width: 800px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 48px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+
+.exhibit h2 {
+  margin: 0 0 24px;
+  font-size: 22px;
+  font-weight: 700;
+  color: #edb7d2;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(237, 183, 210, 0.15);
+  font-family: 'DM Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 13px;
+}
+
+/* Museum Page */
+.profile-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 32px;
+}
+
+@media (min-width: 768px) {
+  .profile-grid {
+    grid-template-columns: 2fr 1fr;
+  }
+}
+
+.profile-main h3 {
+  margin: 0 0 4px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.profile-main .role {
+  margin: 0 0 16px;
+  color: #edb7d2;
+  font-weight: 500;
+}
+
+.profile-main .headline {
+  margin: 0 0 12px;
+  line-height: 1.7;
+  color: #f7eff5;
+}
+
+.profile-main .pitch {
+  margin: 0 0 24px;
+  line-height: 1.7;
+  color: #b8aab5;
+}
+
+.profile-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.meta-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #b8aab5;
+  font-size: 14px;
+}
+
+.personality-traits h4 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #edb7d2;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.personality-traits ul {
+  margin: 0 0 24px;
+  padding-left: 20px;
+  color: #b8aab5;
+  line-height: 2;
+}
+
+.personality-traits li::marker {
+  color: #edb7d2;
+}
+
+/* Contact Grid */
+.contact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 16px;
+}
+
+.contact-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 16px;
+  background: linear-gradient(145deg, rgba(30, 22, 31, 0.8), rgba(16, 12, 18, 0.9));
+  border: 1px solid rgba(247, 228, 240, 0.08);
+  border-radius: 16px;
+  color: #f7eff5;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.contact-card:hover {
+  border-color: rgba(237, 183, 210, 0.4);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+}
+
+.contact-card svg {
+  color: #edb7d2;
+}
+
+.contact-card span {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.contact-card small {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  color: #b8aab5;
+  text-align: center;
+}
+
+/* Laboratory Page */
+.projects-grid {
+  display: grid;
+  gap: 20px;
+}
+
+.project-card {
+  background: linear-gradient(145deg, rgba(30, 22, 31, 0.8), rgba(16, 12, 18, 0.9));
+  border: 1px solid rgba(247, 228, 240, 0.08);
+  border-radius: 16px;
+  overflow: hidden;
+  transition: all 0.2s ease;
+}
+
+.project-card:hover {
+  border-color: rgba(237, 183, 210, 0.3);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
+}
+
+.project-image {
+  aspect-ratio: 16/9;
+  overflow: hidden;
+}
+
+.project-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s ease;
+}
+
+.project-card:hover .project-image img {
+  transform: scale(1.02);
+}
+
+.project-placeholder {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, rgba(237, 183, 210, 0.1), rgba(237, 183, 210, 0.02));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #edb7d2;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+}
+
+.project-info {
+  padding: 20px;
+}
+
+.project-eyebrow {
+  display: inline-block;
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  color: #edb7d2;
+  background: rgba(237, 183, 210, 0.1);
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.project-info h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.project-summary {
+  margin: 0 0 16px;
+  color: #b8aab5;
+  line-height: 1.6;
+  font-size: 14px;
+}
+
+.project-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.project-tags span {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #b8aab5;
+  background: rgba(247, 228, 240, 0.05);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.project-links {
+  display: flex;
+  gap: 12px;
+}
+
+.project-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  color: #edb7d2;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.project-link:hover {
+  color: #f5d0e8;
+}
+
+/* Library Page */
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+}
+
+.skill-category {
+  background: linear-gradient(145deg, rgba(30, 22, 31, 0.8), rgba(16, 12, 18, 0.9));
+  border: 1px solid rgba(247, 228, 240, 0.08);
+  border-radius: 16px;
+  padding: 24px;
+  transition: all 0.2s ease;
+}
+
+.skill-category:hover {
+  border-color: rgba(237, 183, 210, 0.3);
+}
+
+.skill-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.skill-header svg {
+  color: #edb7d2;
+}
+
+.skill-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.skill-list {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.skill-list li {
+  padding: 8px 0;
+  padding-left: 28px;
+  position: relative;
+  color: #b8aab5;
+  font-size: 13px;
+  border-bottom: 1px solid rgba(247, 228, 240, 0.04);
+}
+
+.skill-list li:last-child {
+  border-bottom: none;
+}
+
+.skill-list li::before {
+  content: '▸';
+  position: absolute;
+  left: 0;
+  color: #edb7d2;
+}
+
+/* Town Hall Page */
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.timeline-item {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.timeline-marker {
+  position: relative;
+}
+
+.timeline-marker::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: -24px;
+  width: 2px;
+  background: linear-gradient(180deg, rgba(237, 183, 210, 0.4), transparent);
+  transform: translateX(-50%);
+}
+
+.timeline-item:last-child .timeline-marker::before {
+  display: none;
+}
+
+.timeline-year {
+  display: inline-block;
+  font-family: 'DM Mono', monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: #edb7d2;
+  background: rgba(237, 183, 210, 0.1);
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.timeline-content {
+  padding-top: 4px;
+}
+
+.timeline-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.timeline-type {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #edb7d2;
+  background: rgba(237, 183, 210, 0.1);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.timeline-content h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.timeline-content p {
+  margin: 8px 0 0;
+  color: #b8aab5;
+  line-height: 1.6;
+}
+
+.achievements-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 16px;
+}
+
+.achievement-card {
+  background: linear-gradient(145deg, rgba(30, 22, 31, 0.8), rgba(16, 12, 18, 0.9));
+  border: 1px solid rgba(247, 228, 240, 0.08);
+  border-radius: 16px;
+  padding: 24px;
+  text-align: center;
+  transition: all 0.2s ease;
+}
+
+.achievement-card:hover {
+  border-color: rgba(237, 183, 210, 0.3);
+}
+
+.achievement-icon {
+  display: inline-flex;
+  color: #edb7d2;
+  margin-bottom: 12px;
+}
+
+.achievement-card h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.achievement-context {
+  margin: 0 0 4px;
+  color: #b8aab5;
+  font-size: 13px;
+}
+
+.achievement-year {
+  margin: 0 0 8px;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  color: #edb7d2;
+}
+
+.achievement-rarity {
+  font-family: 'DM Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #edb7d2;
+  background: rgba(237, 183, 210, 0.1);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.chess-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.chess-stat {
+  background: linear-gradient(145deg, rgba(30, 22, 31, 0.8), rgba(16, 12, 18, 0.9));
+  border: 1px solid rgba(247, 228, 240, 0.08);
+  border-radius: 16px;
+  padding: 24px;
+  text-align: center;
+}
+
+.chess-value {
+  display: block;
+  font-size: 32px;
+  font-weight: 800;
+  color: #edb7d2;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.chess-label {
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #b8aab5;
+}
+
+.chess-lessons h3 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #edb7d2;
+}
+
+.chess-lessons ul {
+  margin: 0;
+  padding-left: 20px;
+  color: #b8aab5;
+  line-height: 2;
+}
+
+.chess-lessons li::marker {
+  color: #edb7d2;
+}
+
+/* Post Office Page */
+.resume-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(145deg, rgba(30, 22, 31, 0.8), rgba(16, 12, 18, 0.9));
+  border: 1px solid rgba(247, 228, 240, 0.08);
+  border-radius: 16px;
+  padding: 24px;
+}
+
+.resume-info {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.resume-info svg {
+  color: #edb7d2;
+  flex-shrink: 0;
+}
+
+.resume-info h3 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.resume-info p {
+  margin: 0;
+  color: #b8aab5;
+  font-size: 14px;
+}
+
+.resume-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  background: linear-gradient(135deg, #edb7d2, #c896b8);
+  border: none;
+  border-radius: 10px;
+  color: #2d1b26;
+  font-family: 'DM Mono', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.resume-download:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(237, 183, 210, 0.3);
+}
+
+/* Arcade Page */
+.chess-hero {
+  text-align: center;
+  padding: 48px 24px;
+}
+
+.chess-hero svg {
+  color: #edb7d2;
+  margin-bottom: 20px;
+}
+
+.chess-hero h2 {
+  margin: 0 0 8px;
+  font-size: 32px;
+  font-weight: 800;
+}
+
+.chess-rating {
+  margin: 0 0 4px;
+  font-size: 48px;
+  font-weight: 800;
+  color: #edb7d2;
+  line-height: 1;
+}
+
+.chess-platform {
+  margin: 0 0 24px;
+  color: #b8aab5;
+}
+
+.chess-profile-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  background: linear-gradient(135deg, #edb7d2, #c896b8);
+  border-radius: 10px;
+  color: #2d1b26;
+  font-family: 'DM Mono', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.chess-profile-link:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(237, 183, 210, 0.3);
+}
+
+.lessons-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.lesson-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  background: linear-gradient(145deg, rgba(30, 22, 31, 0.8), rgba(16, 12, 18, 0.9));
+  border: 1px solid rgba(247, 228, 240, 0.08);
+  border-radius: 16px;
+  padding: 20px 24px;
+  transition: all 0.2s ease;
+}
+
+.lesson-card:hover {
+  border-color: rgba(237, 183, 210, 0.3);
+}
+
+.lesson-number {
+  font-family: 'DM Mono', monospace;
+  font-size: 14px;
+  font-weight: 700;
+  color: #edb7d2;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.lesson-card p {
+  margin: 0;
+  color: #b8aab5;
+  line-height: 1.6;
+}
+
+.interests-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.interest-card {
+  background: linear-gradient(145deg, rgba(30, 22, 31, 0.8), rgba(16, 12, 18, 0.9));
+  border: 1px solid rgba(247, 228, 240, 0.08);
+  border-radius: 16px;
+  padding: 24px;
+  text-align: center;
+  transition: all 0.2s ease;
+}
+
+.interest-card:hover {
+  border-color: rgba(237, 183, 210, 0.3);
+  transform: translateY(-2px);
+}
+
+.interest-card svg {
+  color: #edb7d2;
+  margin-bottom: 12px;
+}
+
+.interest-card h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.interest-card p {
+  margin: 0;
+  color: #b8aab5;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Footer */
+.building-footer {
+  background: rgba(13, 10, 14, 0.9);
+  border-top: 1px solid rgba(247, 228, 240, 0.05);
+  padding: 20px 24px;
+  text-align: center;
+  font-family: 'DM Mono', monospace;
+  font-size: 12px;
+  color: #b8aab5;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .building-content {
+    padding: 32px 16px;
+    gap: 32px;
+  }
+
+  .timeline-item {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .timeline-marker::before {
+    display: none;
+  }
+
+  .timeline-year {
+    display: inline-block;
+  }
+
+  .chess-rating {
+    font-size: 36px;
+  }
+
+  .resume-card {
+    flex-direction: column;
+    gap: 16px;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+/* Pixel-art interior banner shown under each building header */
+.building-banner {
+  width: min(640px, calc(100% - 32px));
+  aspect-ratio: 502 / 347;
+  margin: 20px auto 0;
+  border: 3px solid #f2b94a;
+  border-radius: 10px;
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 0 0 3px #3a1f12, 0 14px 30px rgba(0, 0, 0, 0.45);
+}

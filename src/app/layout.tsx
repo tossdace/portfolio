@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Manrope, DM_Mono } from "next/font/google";
 import { site } from "@/data/portfolio";
 import "./globals.css";
+import "./building-pages.css";
+import "@/game/ui/PixelTown.css";
 
 const manrope = Manrope({
   variable: "--font-manrope",
