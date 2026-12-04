@@ -43,19 +43,33 @@ const DIRECTION_ROW: Record<Direction, number> = { down: 0, left: 1, right: 2, u
 const WALK_SPEED = 135;
 const RUN_MULTIPLIER = 1.6;
 const FRAME_RATE = 9;
-// Keep the collision footprint under the character's boots, not the full
-// sprite width. This lets the player squeeze around narrow scenery (such as
-// the banner lamp-posts and the Chess Pavilion's rear path) without walking
-// through solid pixels: the centre sample remains blocked by the prop itself.
+// The collision footprint sits under the character's boots, not the full sprite
+// width, so the player fits through narrow lanes. Walkability itself comes only
+// from the mask (public/game/town-walk.png, built by tools/build-walk-mask.py):
+// there are no coordinate-based exceptions in the engine.
 const FOOT_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [-2, -1],
-  [2, -1],
-  [-2, 1],
-  [2, 1],
+  [-3, -1],
+  [3, -1],
+  [-3, 1],
+  [3, 1],
   [0, 0],
 ];
-const NPC_RADIUS = 17;
+// NPCs keep a slightly wider berth from edges so they never visually clip scenery.
+const NPC_FOOT_POINTS: ReadonlyArray<readonly [number, number]> = [
+  [-5, -2],
+  [5, -2],
+  [-5, 2],
+  [5, 2],
+  [0, 0],
+];
+const MOVE_SMOOTHING = 16; // higher = snappier velocity changes
+const CORNER_ASSIST = 4; // px the player may be nudged sideways to round a corner
+const COLLISION_STEP = 2; // max px travelled per collision check
 const NPC_TALK_RANGE = 58;
+const NAME_SHOW_RANGE = 90;
+const NAME_HIDE_RANGE = 104;
+const NPC_STRIDE = 20; // world px per walk-cycle step
+const TAU = Math.PI * 2;
 
 const FONT = '"PixelUI", "Trebuchet MS", system-ui, sans-serif';
 
@@ -63,7 +77,21 @@ interface NpcEntity {
   def: NpcDef;
   x: number;
   y: number;
+  homeX: number;
+  homeY: number;
   phase: number;
+  /** 1 = looking right, -1 = looking left. */
+  facing: 1 | -1;
+  state: 'idle' | 'walk';
+  tx: number;
+  ty: number;
+  wait: number;
+  lookTimer: number;
+  speedNow: number;
+  walkClock: number;
+  /** Nameplate opacity, eased towards 0 or 1. */
+  plate: number;
+  plateOn: boolean;
 }
 
 interface AnimalEntity {
@@ -135,9 +163,15 @@ export class TownEngine {
 
   private px: number = SPAWN.x;
   private py: number = SPAWN.y;
+  private vx = 0;
+  private vy = 0;
   private facing: Direction = 'down';
   private moving = false;
   private walkClock = 0;
+
+  private debug = false;
+  private debugMask: HTMLCanvasElement | null = null;
+  private plateTop: { id: string; y: number } | null = null;
 
   private readonly keys = new Set<string>();
   private axisX = 0;
@@ -165,7 +199,29 @@ export class TownEngine {
     this.opts = opts;
     this.night = opts.night;
 
-    this.npcs = NPCS.map((def, i) => ({ def, x: def.x, y: def.y, phase: i * 1.7 }));
+    this.npcs = NPCS.map((def, i) => {
+      const home = this.nearestWalkable(def.x, def.y, NPC_FOOT_POINTS) ?? { x: def.x, y: def.y };
+      return {
+        def,
+        x: home.x,
+        y: home.y,
+        homeX: home.x,
+        homeY: home.y,
+        phase: i * 1.7,
+        facing: i % 2 === 0 ? 1 : -1,
+        state: 'idle',
+        tx: home.x,
+        ty: home.y,
+        wait: 0.5 + Math.random() * 3,
+        lookTimer: 1 + Math.random() * 2,
+        speedNow: 0,
+        walkClock: 0,
+        plate: 0,
+        plateOn: false,
+      } satisfies NpcEntity;
+    });
+    this.debug = new URLSearchParams(window.location.search).get('debug') === '1';
+    if (this.debug) this.exposeDebug(true);
     this.animals = ANIMALS.map((a) => ({
       kind: a.kind,
       x: a.home.x,
@@ -206,6 +262,34 @@ export class TownEngine {
     window.removeEventListener('blur', this.onBlur);
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
+    this.exposeDebug(false);
+  }
+
+  /** Turns the collision/NPC debug overlay on or off (also toggled with the ` key). */
+  setDebug(on: boolean): void {
+    this.debug = on;
+    this.exposeDebug(on);
+  }
+
+  private exposeDebug(on: boolean): void {
+    const w = window as unknown as { __townDebug?: unknown };
+    if (on) w.__townDebug = this.debugState();
+    else delete w.__townDebug;
+  }
+
+  private debugState() {
+    return {
+      player: () => ({ x: this.px, y: this.py, standing: this.canStand(this.px, this.py) }),
+      npcs: () => this.npcs.map((n) => ({ id: n.def.id, x: n.x, y: n.y, state: n.state, ok: this.npcStand(n.x, n.y) })),
+      walkAt: (x: number, y: number) => this.walkAt(x, y),
+      setPlayer: (x: number, y: number) => {
+        this.px = x;
+        this.py = y;
+        this.vx = 0;
+        this.vy = 0;
+        this.updateCamera(0, true);
+      },
+    };
   }
 
   setFrozen(frozen: boolean): void {
@@ -219,12 +303,14 @@ export class TownEngine {
 
   /** Places the player at a walkable spot, e.g. in front of the building they just left. */
   teleport(x: number, y: number): void {
-    if (this.canStand(x, y, x, y)) {
-      this.px = x;
-      this.py = y;
-      this.facing = 'down';
-      this.updateCamera(0, true);
-    }
+    const spot = this.nearestWalkable(x, y, FOOT_POINTS);
+    if (!spot) return;
+    this.px = spot.x;
+    this.py = spot.y;
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = 'down';
+    this.updateCamera(0, true);
   }
 
   setNight(night: boolean): void {
@@ -280,6 +366,8 @@ export class TownEngine {
       if ((code === 'Enter' || code === 'Space') && el && el !== document.body && el !== this.canvas) return;
       e.preventDefault();
       this.cb.onAction('interact');
+    } else if (code === 'Backquote') {
+      this.setDebug(!this.debug);
     } else if (code === 'KeyF') {
       this.cb.onAction('talk');
     } else if (code === 'Escape') {
@@ -327,52 +415,98 @@ export class TownEngine {
 
   // ------------------------------------------------------------------ physics
 
+  /** The single source of truth for walkability: the road mask. */
   private walkAt(x: number, y: number): boolean {
     const ix = Math.round(x);
     const iy = Math.round(y);
     if (ix < 0 || iy < 0 || ix >= WORLD.width || iy >= WORLD.height) return false;
-
-    // The two red-banner posts are lower on the artwork than the nearby
-    // plaza lamp anchors in LAMPS. Use their actual map positions and move
-    // the collision footprint slightly down so the player can pass around
-    // the crossbar/banners without being stopped by their oversized mask.
-    const authoringScale = WORLD.width / 1456;
-    const bannerPosts = [
-      { x: 645 * authoringScale, y: 500 * authoringScale },
-      { x: 880 * authoringScale, y: 500 * authoringScale },
-    ];
-    for (const post of bannerPosts) {
-      const dx = Math.abs(x - post.x);
-      const dy = Math.abs(y - post.y);
-      const distance = Math.hypot(dx, dy);
-      // Preserve a narrow solid core for the pole; clear a broad ring around
-      // the prop so movement can pass beside its banners and base.
-      if (distance < 9) return false;
-      if (distance <= 62) return true;
-    }
-
-    // Narrow rear lane along the north edge of the Chess Pavilion. This
-    // stays above the building footprint (whose authored top edge is y=470)
-    // and connects the path behind the pavilion without opening its walls.
-    const behindChessPavilion =
-      x >= 322 * authoringScale &&
-      x <= 520 * authoringScale &&
-      y >= 448 * authoringScale &&
-      y < 470 * authoringScale;
-    if (behindChessPavilion) return true;
-
     return this.assets.walk[iy * WORLD.width + ix] === 1;
   }
 
-  private canStand(x: number, y: number, fromX: number, fromY: number): boolean {
-    for (const [dx, dy] of FOOT_POINTS) {
+  private standsOn(x: number, y: number, foot: ReadonlyArray<readonly [number, number]>): boolean {
+    for (const [dx, dy] of foot) {
       if (!this.walkAt(x + dx, y + dy)) return false;
     }
-    for (const n of this.npcs) {
-      const next = Math.hypot(x - n.x, y - n.y);
-      if (next < NPC_RADIUS && next < Math.hypot(fromX - n.x, fromY - n.y)) return false;
-    }
     return true;
+  }
+
+  /** NPC bodies never block the player, so only the terrain is checked. */
+  private canStand(x: number, y: number): boolean {
+    return this.standsOn(x, y, FOOT_POINTS);
+  }
+
+  private npcStand(x: number, y: number): boolean {
+    return this.standsOn(x, y, NPC_FOOT_POINTS);
+  }
+
+  /** Spiral search for the closest spot a character with this footprint can stand. */
+  private nearestWalkable(
+    x: number,
+    y: number,
+    foot: ReadonlyArray<readonly [number, number]>,
+  ): { x: number; y: number } | null {
+    if (this.standsOn(x, y, foot)) return { x, y };
+    for (let r = 1; r <= 60; r++) {
+      for (let a = 0; a < 16; a++) {
+        const ang = (a / 16) * TAU;
+        const cx = x + Math.cos(ang) * r;
+        const cy = y + Math.sin(ang) * r;
+        if (this.standsOn(cx, cy, foot)) return { x: cx, y: cy };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Moves along one axis in small steps. If a step is blocked, the player slides
+   * sideways towards a nearby opening (up to CORNER_ASSIST px) so corners and prop
+   * edges are rounded instead of catching.
+   */
+  private moveAxis(dx: number, dy: number): void {
+    const dist = Math.hypot(dx, dy);
+    if (dist === 0) return;
+    const steps = Math.max(1, Math.ceil(dist / COLLISION_STEP));
+    const sx = dx / steps;
+    const sy = dy / steps;
+    const alongX = sx !== 0;
+    for (let i = 0; i < steps; i++) {
+      if (this.canStand(this.px + sx, this.py + sy)) {
+        this.px += sx;
+        this.py += sy;
+        continue;
+      }
+      let slide = 0;
+      for (let n = 1; n <= CORNER_ASSIST && slide === 0; n++) {
+        for (const sign of [1, -1]) {
+          const ox = alongX ? 0 : sign * n;
+          const oy = alongX ? sign * n : 0;
+          if (this.canStand(this.px + sx + ox, this.py + sy + oy)) {
+            slide = sign;
+            break;
+          }
+        }
+      }
+      // Slide along the obstacle at the speed the player was already moving.
+      const along = Math.hypot(sx, sy);
+      let moved = false;
+      if (slide !== 0) {
+        for (const amount of [along, 1, 0.5]) {
+          const qx = this.px + (alongX ? 0 : slide * amount);
+          const qy = this.py + (alongX ? slide * amount : 0);
+          if (this.canStand(qx, qy)) {
+            this.px = qx;
+            this.py = qy;
+            moved = true;
+            break;
+          }
+        }
+      }
+      if (!moved) {
+        if (alongX) this.vx = 0;
+        else this.vy = 0;
+        return;
+      }
+    }
   }
 
   private update(dt: number): void {
@@ -390,27 +524,167 @@ export class TownEngine {
         iy = this.axisY;
       }
     }
+
+    // Recover if the player ever ends up inside blocked terrain (e.g. after a resize of the map).
+    if (!this.canStand(this.px, this.py)) {
+      const spot = this.nearestWalkable(this.px, this.py, FOOT_POINTS);
+      if (spot) {
+        this.px = spot.x;
+        this.py = spot.y;
+      }
+    }
+
     const len = Math.hypot(ix, iy);
-    this.moving = len > 0.12;
+    const running = this.keys.has('Shift');
+    const wantMove = len > 0.12;
+    const speed = WALK_SPEED * (running ? RUN_MULTIPLIER : 1) * Math.min(len, 1);
+    const targetVx = wantMove ? (ix / Math.max(len, 1)) * speed : 0;
+    const targetVy = wantMove ? (iy / Math.max(len, 1)) * speed : 0;
+    // Exponential smoothing keeps direction changes and diagonals fluid.
+    const k = 1 - Math.exp(-MOVE_SMOOTHING * dt);
+    this.vx += (targetVx - this.vx) * k;
+    this.vy += (targetVy - this.vy) * k;
+    if (!wantMove && Math.hypot(this.vx, this.vy) < 4) {
+      this.vx = 0;
+      this.vy = 0;
+    }
+
+    const before = { x: this.px, y: this.py };
+    this.moveAxis(this.vx * dt, 0);
+    this.moveAxis(0, this.vy * dt);
+    const travelled = Math.hypot(this.px - before.x, this.py - before.y) / Math.max(dt, 1e-4);
+
+    this.moving = wantMove && travelled > 6;
     if (this.moving) {
-      const nx = ix / Math.max(len, 1);
-      const ny = iy / Math.max(len, 1);
-      const speed = WALK_SPEED * (this.keys.has('Shift') ? RUN_MULTIPLIER : 1) * Math.min(len, 1);
-      const stepX = nx * speed * dt;
-      const stepY = ny * speed * dt;
-      if (this.canStand(this.px + stepX, this.py, this.px, this.py)) this.px += stepX;
-      if (this.canStand(this.px, this.py + stepY, this.px, this.py)) this.py += stepY;
-      if (Math.abs(nx) > Math.abs(ny)) this.facing = nx < 0 ? 'left' : 'right';
-      else this.facing = ny < 0 ? 'up' : 'down';
-      this.walkClock += dt * FRAME_RATE * (this.keys.has('Shift') ? RUN_MULTIPLIER : 1);
+      const ax = Math.abs(this.vx);
+      const ay = Math.abs(this.vy);
+      // Hysteresis: only flip between horizontal and vertical facing on a clear change.
+      const horizontal = this.facing === 'left' || this.facing === 'right';
+      if (horizontal ? ay > ax * 1.3 : ax > ay * 1.3) {
+        this.facing = ax > ay ? (this.vx < 0 ? 'left' : 'right') : this.vy < 0 ? 'up' : 'down';
+      } else if (horizontal) {
+        if (ax > 1) this.facing = this.vx < 0 ? 'left' : 'right';
+      } else if (ay > 1) {
+        this.facing = this.vy < 0 ? 'up' : 'down';
+      }
+      this.walkClock += dt * FRAME_RATE * (running ? RUN_MULTIPLIER : 1) * Math.min(1, travelled / WALK_SPEED + 0.35);
     } else {
       this.walkClock = 0;
     }
 
+    this.updateNpcs(dt);
     this.updateAnimals(dt);
     this.updateTarget();
+    this.updatePlates(dt);
     if (!this.opts.reducedMotion) this.updateAmbient(dt);
     this.updateCamera(dt, false);
+  }
+
+  // --------------------------------------------------------------------- npcs
+
+  private pathClear(x0: number, y0: number, x1: number, y1: number): boolean {
+    const dist = Math.hypot(x1 - x0, y1 - y0);
+    const steps = Math.max(1, Math.ceil(dist / 3));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      if (!this.npcStand(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)) return false;
+    }
+    return true;
+  }
+
+  private pickWanderTarget(n: NpcEntity): boolean {
+    const w = n.def.wander;
+    if (!w) return false;
+    for (let i = 0; i < 10; i++) {
+      const ang = Math.random() * TAU;
+      const r = w.radius * (0.35 + 0.65 * Math.random());
+      const tx = n.homeX + Math.cos(ang) * r;
+      const ty = n.homeY + Math.sin(ang) * r * 0.75;
+      if (this.pathClear(n.x, n.y, tx, ty)) {
+        n.tx = tx;
+        n.ty = ty;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private updateNpcs(dt: number): void {
+    for (const n of this.npcs) {
+      const w = n.def.wander;
+
+      // Someone is talking (or a menu is open): everyone stands still; the speaker turns to the player.
+      if (this.frozen) {
+        n.state = 'idle';
+        n.speedNow = 0;
+        if (this.target?.kind === 'npc' && this.target.id === n.def.id) n.facing = this.px < n.x ? -1 : 1;
+        continue;
+      }
+      if (!w || this.opts.reducedMotion) continue;
+
+      if (n.state === 'idle') {
+        n.speedNow = 0;
+        n.wait -= dt;
+        n.lookTimer -= dt;
+        if (n.lookTimer <= 0) {
+          // Pause, glance around, carry on.
+          n.lookTimer = 0.9 + Math.random() * 1.8;
+          if (Math.random() < 0.6) n.facing = n.facing === 1 ? -1 : 1;
+        }
+        if (n.wait <= 0) {
+          if (this.pickWanderTarget(n)) {
+            n.state = 'walk';
+            n.facing = n.tx < n.x ? -1 : 1;
+          } else {
+            n.wait = 1 + Math.random() * 1.5;
+          }
+        }
+      } else {
+        const dx = n.tx - n.x;
+        const dy = n.ty - n.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 2.5) {
+          n.state = 'idle';
+          n.wait = w.pause[0] + Math.random() * (w.pause[1] - w.pause[0]);
+          continue;
+        }
+        n.speedNow += (w.speed - n.speedNow) * (1 - Math.exp(-5 * dt));
+        // Ease out over the last few pixels so they do not stop abruptly.
+        const slow = Math.min(1, dist / 14);
+        const step = Math.max(6, n.speedNow * slow) * dt;
+        const nx = n.x + (dx / dist) * step;
+        const ny = n.y + (dy / dist) * step;
+        if (this.npcStand(nx, ny)) {
+          n.x = nx;
+          n.y = ny;
+          if (Math.abs(dx) > 2) n.facing = dx < 0 ? -1 : 1;
+          n.walkClock += (step / NPC_STRIDE);
+        } else {
+          n.state = 'idle';
+          n.wait = 0.6 + Math.random() * 0.8;
+        }
+      }
+    }
+  }
+
+  private updatePlates(dt: number): void {
+    let nearest: NpcEntity | null = null;
+    let best = Infinity;
+    for (const n of this.npcs) {
+      const d = Math.hypot(n.x - this.px, n.y - this.py);
+      if (d < best) {
+        best = d;
+        nearest = n;
+      }
+    }
+    // Only the closest NPC may show a name; hysteresis prevents flicker at the edge of range.
+    const k = this.opts.reducedMotion ? 1 : 1 - Math.exp(-10 * dt);
+    for (const n of this.npcs) {
+      const on = !this.frozen && n === nearest && best < (n.plateOn ? NAME_HIDE_RANGE : NAME_SHOW_RANGE);
+      n.plateOn = on;
+      n.plate += ((on ? 1 : 0) - n.plate) * k;
+      if (!on && n.plate < 0.01) n.plate = 0;
+    }
   }
 
   private updateAnimals(dt: number): void {
@@ -591,6 +865,7 @@ export class TownEngine {
     const s = dpr * scale;
     ctx.setTransform(s, 0, 0, s, -this.camX * s, -this.camY * s);
     ctx.drawImage(this.assets.town, 0, 0, WORLD.width, WORLD.height);
+    if (this.debug) this.drawDebugMask();
 
     this.drawWaterSparkles();
     if (!this.opts.reducedMotion) this.drawSmoke();
@@ -609,8 +884,11 @@ export class TownEngine {
       this.drawButterflies();
     }
     this.drawLighting();
+    if (this.debug) this.drawDebugEntities();
+    this.drawNameplates();
     this.drawPrompt();
     this.drawVignette();
+    if (this.debug) this.drawDebugHud();
   }
 
   private shadow(x: number, y: number, rx: number, ry: number, alpha = 0.3): void {
@@ -645,11 +923,27 @@ export class TownEngine {
   private drawNpc(n: NpcEntity): void {
     const img = this.assets.npcs[n.def.id];
     if (!img) return;
+    const { ctx } = this;
     const w = img.width * 0.5;
     const h = img.height * 0.5;
-    const bob = this.opts.reducedMotion ? 0 : Math.sin(this.time * 2 + n.phase) * 0.8;
-    this.shadow(n.x, n.y, w * 0.38, 4, 0.28);
-    this.ctx.drawImage(img, n.x - w / 2, n.y - h + bob, w, h);
+    const reduced = this.opts.reducedMotion;
+    const walking = n.state === 'walk' && !reduced;
+
+    // Walk cycle: two steps per second-ish. Each step hops, leans and squashes a little;
+    // idle gets a slow breathing motion. The art is a single pose, so motion is procedural.
+    const phase = n.walkClock * Math.PI;
+    const stride = walking ? Math.abs(Math.sin(phase)) : 0;
+    const hop = walking ? stride * 2.6 : reduced ? 0 : Math.sin(this.time * 2 + n.phase) * 0.7;
+    const lean = walking ? Math.sin(phase) * 0.05 * n.facing : 0;
+    const breathe = walking ? 1 + stride * 0.03 : reduced ? 1 : 1 + Math.sin(this.time * 2 + n.phase) * 0.012;
+
+    this.shadow(n.x, n.y, w * 0.38 * (1 - stride * 0.12), 4 * (1 - stride * 0.1), 0.28 - stride * 0.05);
+    ctx.save();
+    ctx.translate(n.x, n.y - hop);
+    ctx.rotate(lean);
+    ctx.scale(n.facing * (2 - breathe), breathe);
+    ctx.drawImage(img, -w / 2, -h, w, h);
+    ctx.restore();
   }
 
   private drawAnimal(a: AnimalEntity): void {
@@ -778,7 +1072,7 @@ export class TownEngine {
     ctx.restore();
   }
 
-  private findLabel(): { label: string; key: string; x: number; y: number } | null {
+  private findLabel(): { label: string; key: string; x: number; y: number; npc?: string } | null {
     const t = this.target;
     if (!t) return null;
     if (t.kind === 'building') {
@@ -786,9 +1080,148 @@ export class TownEngine {
       return b ? { label: `Enter ${b.name}`, key: 'E', x: this.px, y: this.py - 82 } : null;
     }
     const n = this.npcs.find((x) => x.def.id === t.id);
-    return n
-      ? { label: `Talk to ${n.def.name}`, key: this.opts.touch ? 'E' : 'F', x: n.x, y: n.y - 78 }
-      : null;
+    if (!n) return null;
+    const img = this.assets.npcs[n.def.id];
+    // Sit above the nameplate (in screen space, see drawPrompt) so the two never overlap.
+    return { label: `Talk to ${n.def.name}`, key: this.opts.touch ? 'E' : 'F', x: n.x, y: n.y - (img ? img.height * 0.5 : 58), npc: n.def.id };
+  }
+
+  /** Pixel-style nameplate above the head of the closest NPC; fades in and out with distance. */
+  private drawNameplates(): void {
+    this.plateTop = null;
+    const { ctx, dpr, scale, canvas } = this;
+    const s = dpr * scale;
+    for (const n of this.npcs) {
+      if (n.plate <= 0.01) continue;
+      const img = this.assets.npcs[n.def.id];
+      const spriteH = img ? img.height * 0.5 : 58;
+      const u = Math.max(1, Math.round(1.5 * dpr)); // one "pixel" of the plate
+      const fontPx = Math.round(12 * dpr);
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.font = `700 ${fontPx}px ${FONT}`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      const textW = ctx.measureText(n.def.name).width;
+      const w = Math.round(textW + 6 * u + 2 * u);
+      const h = Math.round(14 * u);
+      const sx = (n.x - this.camX) * s;
+      const rise = (1 - n.plate) * 5 * dpr;
+      const x = Math.round(clamp(sx - w / 2, 4 * dpr, canvas.width - w - 4 * dpr));
+      const y = Math.round((n.y - spriteH - this.camY) * s - h - 4 * u + rise);
+
+      ctx.save();
+      ctx.globalAlpha = n.plate;
+      const layer = (inset: number, color: string) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(x + inset + u, y + inset, w - 2 * inset - 2 * u, h - 2 * inset); // top/bottom run
+        ctx.fillRect(x + inset, y + inset + u, w - 2 * inset, h - 2 * inset - 2 * u); // left/right run
+      };
+      layer(0, '#12081c'); // outline
+      layer(u, '#f2b94a'); // gold trim
+      layer(2 * u, '#2b1840'); // plum body
+      // pointer
+      const cx = Math.round(clamp(sx, x + 4 * u, x + w - 4 * u));
+      ctx.fillStyle = '#12081c';
+      ctx.fillRect(cx - 2 * u, y + h, 4 * u, u);
+      ctx.fillRect(cx - u, y + h + u, 2 * u, u);
+      ctx.fillStyle = '#f2b94a';
+      ctx.fillRect(cx - u, y + h, 2 * u, u);
+      // text with a hard drop shadow for contrast on busy art
+      const ty = y + h / 2 + dpr * 0.5;
+      ctx.fillStyle = '#12081c';
+      ctx.fillText(n.def.name, x + w / 2 + dpr, ty + dpr);
+      ctx.fillStyle = '#fbefd5';
+      ctx.fillText(n.def.name, x + w / 2, ty);
+      ctx.restore();
+
+      if (n.plateOn) this.plateTop = { id: n.def.id, y };
+    }
+  }
+
+  // -------------------------------------------------------------------- debug
+
+  private drawDebugMask(): void {
+    if (!this.debugMask) {
+      const c = document.createElement('canvas');
+      c.width = WORLD.width;
+      c.height = WORLD.height;
+      const g = c.getContext('2d');
+      if (!g) return;
+      const img = g.createImageData(WORLD.width, WORLD.height);
+      const walk = this.assets.walk;
+      for (let i = 0; i < walk.length; i++) {
+        const o = i * 4;
+        if (walk[i]) {
+          img.data[o] = 40;
+          img.data[o + 1] = 230;
+          img.data[o + 2] = 90;
+          img.data[o + 3] = 80;
+        } else {
+          img.data[o] = 235;
+          img.data[o + 1] = 40;
+          img.data[o + 2] = 40;
+          img.data[o + 3] = 55;
+        }
+      }
+      g.putImageData(img, 0, 0);
+      this.debugMask = c;
+    }
+    this.ctx.drawImage(this.debugMask, 0, 0);
+  }
+
+  private drawDebugEntities(): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.lineWidth = 1;
+    // player collision footprint
+    ctx.fillStyle = '#00e5ff';
+    for (const [dx, dy] of FOOT_POINTS) ctx.fillRect(this.px + dx - 0.5, this.py + dy - 0.5, 1.5, 1.5);
+    ctx.strokeStyle = '#00e5ff';
+    ctx.strokeRect(this.px - 3, this.py - 1, 6, 2);
+    // npcs: position, wander range, current destination
+    for (const n of this.npcs) {
+      const wander = n.def.wander;
+      ctx.strokeStyle = wander ? 'rgba(255, 80, 230, 0.8)' : 'rgba(255, 255, 255, 0.7)';
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.strokeRect(n.x - 5, n.y - 2, 10, 4);
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, 2, 0, TAU);
+      ctx.fill();
+      if (wander) {
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.ellipse(n.homeX, n.homeY, wander.radius, wander.radius * 0.75, 0, 0, TAU);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (n.state === 'walk') {
+          ctx.beginPath();
+          ctx.moveTo(n.x, n.y);
+          ctx.lineTo(n.tx, n.ty);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawDebugHud(): void {
+    const { ctx, dpr } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = `${Math.round(12 * dpr)}px monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const lines = [
+      `DEBUG (\` to toggle)  player ${this.px.toFixed(1)}, ${this.py.toFixed(1)}  standing=${this.canStand(this.px, this.py)}`,
+      'green = walkable, red = blocked, cyan = player footprint, magenta = wandering NPC, white = stationary NPC',
+    ];
+    lines.forEach((text, i) => {
+      const y = (10 + i * 16) * dpr + 70 * dpr;
+      ctx.fillStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillRect(8 * dpr, y - 2 * dpr, ctx.measureText(text).width + 8 * dpr, 15 * dpr);
+      ctx.fillStyle = '#9dffb0';
+      ctx.fillText(text, 12 * dpr, y);
+    });
   }
 
   private drawPrompt(): void {
@@ -799,7 +1232,7 @@ export class TownEngine {
     const s = dpr * scale;
     const sx = (info.x - this.camX) * s;
     const bob = this.opts.reducedMotion ? 0 : Math.sin(this.time * 4) * 2 * dpr;
-    const sy = (info.y - this.camY) * s + bob;
+    let sy = (info.y - this.camY) * s + bob;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const fontPx = Math.round(15 * dpr);
@@ -811,6 +1244,11 @@ export class TownEngine {
     const w = pad + key + 8 * dpr + textW + pad;
     const h = 34 * dpr;
     const x = clamp(sx - w / 2, 6 * dpr, this.canvas.width - w - 6 * dpr);
+    if (info.npc) {
+      // Stack: [prompt] above [nameplate] above the head.
+      const plateTop = this.plateTop && this.plateTop.id === info.npc ? this.plateTop.y : sy;
+      sy = plateTop - 12 * dpr - h / 2;
+    }
     const y = clamp(sy - h / 2, 6 * dpr, this.canvas.height - h - 6 * dpr);
 
     ctx.fillStyle = 'rgba(26, 14, 36, 0.94)';

@@ -121,6 +121,16 @@ export const BUILDINGS: BuildingDef[] = [
 
 export const SPAWN: Point = { x: 869, y: 656 };
 
+/** Optional wandering behaviour; NPCs without it stay at their post. */
+export interface WanderDef {
+  /** How far (world px) the NPC may stray from its post. */
+  radius: number;
+  /** Walking speed in world px per second. */
+  speed: number;
+  /** Seconds the NPC stands still between walks: [min, max]. */
+  pause: readonly [number, number];
+}
+
 export interface NpcDef {
   id: string;
   name: string;
@@ -132,6 +142,7 @@ export interface NpcDef {
   route?: string;
   routeLabel?: string;
   lines: string[];
+  wander?: WanderDef;
 }
 
 const learning = profile.currentLearning.join(' and ').toLowerCase();
@@ -150,6 +161,7 @@ export const NPCS: NpcDef[] = [
     at: pt(632, 296),
     route: '/museum',
     routeLabel: 'Visit the Museum',
+    wander: { radius: 105, speed: 34, pause: [2.5, 6] },
     lines: [
       'Ah, a visitor! The Museum keeps the story of this town and the person who built it.',
       `${profile.name} is an ${profile.role.toLowerCase()} and the founder of ${profile.founderOf}.`,
@@ -178,6 +190,7 @@ export const NPCS: NpcDef[] = [
     at: pt(362, 492),
     route: '/library',
     routeLabel: 'Visit the Library',
+    wander: { radius: 90, speed: 28, pause: [3, 7] },
     lines: [
       "The library holds my tools, technologies and things I'm currently learning. Feel free to take a look!",
       `Right now the reading pile is about ${learning}.`,
@@ -191,6 +204,7 @@ export const NPCS: NpcDef[] = [
     at: pt(224, 503),
     route: '/town-hall',
     routeLabel: 'Visit the Town Hall',
+    wander: { radius: 80, speed: 30, pause: [2, 5] },
     lines: [
       'Studies come first around here, and then the experiments.',
       'If you want the academic side, Principal Toto keeps it all at the Town Hall.',
@@ -217,6 +231,7 @@ export const NPCS: NpcDef[] = [
     at: pt(1046, 672),
     route: '/post-office',
     routeLabel: 'Visit the Post Office',
+    wander: { radius: 150, speed: 46, pause: [1.5, 4] },
     lines: [
       'Special delivery! Well, almost. I only carry what people send.',
       'Want to get in touch? Email, GitHub, LinkedIn and the resume are at the Post Office.',
@@ -230,6 +245,7 @@ export const NPCS: NpcDef[] = [
     at: pt(446, 664),
     route: '/arcade',
     routeLabel: 'Visit the Chess Pavilion',
+    wander: { radius: 120, speed: 38, pause: [2, 6] },
     lines: [
       `Chess is the town's favourite battlefield. ${profile.name} sits at ${chess.rating}.`,
       'Think you can hold your own? The board is waiting in the pavilion.',
