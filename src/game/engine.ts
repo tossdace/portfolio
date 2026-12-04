@@ -43,11 +43,15 @@ const DIRECTION_ROW: Record<Direction, number> = { down: 0, left: 1, right: 2, u
 const WALK_SPEED = 135;
 const RUN_MULTIPLIER = 1.6;
 const FRAME_RATE = 9;
+// Keep the collision footprint under the character's boots, not the full
+// sprite width. This lets the player squeeze around narrow scenery (such as
+// the banner lamp-posts and the Chess Pavilion's rear path) without walking
+// through solid pixels: the centre sample remains blocked by the prop itself.
 const FOOT_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [-9, -3],
-  [9, -3],
-  [-9, 3],
-  [9, 3],
+  [-6, -2],
+  [6, -2],
+  [-6, 2],
+  [6, 2],
   [0, 0],
 ];
 const NPC_RADIUS = 17;
