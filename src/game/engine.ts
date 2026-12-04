@@ -48,10 +48,10 @@ const FRAME_RATE = 9;
 // the banner lamp-posts and the Chess Pavilion's rear path) without walking
 // through solid pixels: the centre sample remains blocked by the prop itself.
 const FOOT_POINTS: ReadonlyArray<readonly [number, number]> = [
-  [-6, -2],
-  [6, -2],
-  [-6, 2],
-  [6, 2],
+  [-2, -1],
+  [2, -1],
+  [-2, 1],
+  [2, 1],
   [0, 0],
 ];
 const NPC_RADIUS = 17;
@@ -331,6 +331,29 @@ export class TownEngine {
     const ix = Math.round(x);
     const iy = Math.round(y);
     if (ix < 0 || iy < 0 || ix >= WORLD.width || iy >= WORLD.height) return false;
+
+    // The two red-banner lamp posts sit in the paved route. The authored
+    // walk mask marks their whole bases as solid, leaving no room for the
+    // player's feet to curve around them. Keep the pole itself solid, but
+    // make the surrounding paved ring traversable.
+    const bannerPosts = [LAMPS[2], LAMPS[3]];
+    for (const post of bannerPosts) {
+      const distance = Math.hypot(x - post.x, y - post.y);
+      if (distance < 12) return false;
+      if (distance <= 36) return true;
+    }
+
+    // Narrow rear lane along the north edge of the Chess Pavilion. This
+    // stays above the building footprint (whose authored top edge is y=470)
+    // and connects the path behind the pavilion without opening its walls.
+    const authoringScale = WORLD.width / 1456;
+    const behindChessPavilion =
+      x >= 322 * authoringScale &&
+      x <= 520 * authoringScale &&
+      y >= 448 * authoringScale &&
+      y < 470 * authoringScale;
+    if (behindChessPavilion) return true;
+
     return this.assets.walk[iy * WORLD.width + ix] === 1;
   }
 
